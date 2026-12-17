@@ -1,2 +1,4 @@
 test_crypto
 *.o
+supervisor
+dummy_daemon
