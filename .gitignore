@@ -1,5 +1,6 @@
 test_crypto
-test_protocol
-*.o
 supervisor
 dummy_daemon
+test_protocol
+test_hal
+*.o

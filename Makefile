@@ -2,7 +2,7 @@ CC      ?= gcc
 CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Iinclude -g
 LDFLAGS := -lcrypto
 
-all: test_crypto supervisor dummy_daemon test_protocol
+all: test_crypto supervisor dummy_daemon test_protocol test_hal
 
 test_crypto: src/crypto_mgr.c tests/test_crypto.c include/crypto_mgr.h
 	$(CC) $(CFLAGS) src/crypto_mgr.c tests/test_crypto.c -o test_crypto $(LDFLAGS)
@@ -15,6 +15,9 @@ dummy_daemon: tests/dummy_daemon.c
 
 test_protocol: src/protocol.c tests/test_protocol.c include/protocol.h include/crypto_mgr.h
 	$(CC) $(CFLAGS) src/protocol.c tests/test_protocol.c -o test_protocol
+
+test_hal: src/hal_mock.c tests/test_hal.c include/hal.h
+	$(CC) $(CFLAGS) src/hal_mock.c tests/test_hal.c -o test_hal
 
 run-crypto: test_crypto
 	./test_crypto
@@ -31,7 +34,13 @@ run-protocol: test_protocol
 valgrind-protocol: test_protocol
 	valgrind --leak-check=full --error-exitcode=1 ./test_protocol
 
-clean:
-	rm -f test_crypto supervisor dummy_daemon test_protocol
+run-hal: test_hal
+	./test_hal
 
-.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol clean
+valgrind-hal: test_hal
+	valgrind --leak-check=full --error-exitcode=1 ./test_hal
+
+clean:
+	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal
+
+.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal clean
