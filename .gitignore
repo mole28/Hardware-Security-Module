@@ -3,4 +3,6 @@ supervisor
 dummy_daemon
 test_protocol
 test_hal
+vault_daemon
+test_daemon
 *.o

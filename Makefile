@@ -2,7 +2,7 @@ CC      ?= gcc
 CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Iinclude -g
 LDFLAGS := -lcrypto
 
-all: test_crypto supervisor dummy_daemon test_protocol test_hal
+all: test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon
 
 test_crypto: src/crypto_mgr.c tests/test_crypto.c include/crypto_mgr.h
 	$(CC) $(CFLAGS) src/crypto_mgr.c tests/test_crypto.c -o test_crypto $(LDFLAGS)
@@ -18,6 +18,12 @@ test_protocol: src/protocol.c tests/test_protocol.c include/protocol.h include/c
 
 test_hal: src/hal_mock.c tests/test_hal.c include/hal.h
 	$(CC) $(CFLAGS) src/hal_mock.c tests/test_hal.c -o test_hal
+
+vault_daemon: src/vault_daemon.c src/crypto_mgr.c src/protocol.c src/hal_mock.c include/crypto_mgr.h include/protocol.h include/hal.h
+	$(CC) $(CFLAGS) src/vault_daemon.c src/crypto_mgr.c src/protocol.c src/hal_mock.c -o vault_daemon $(LDFLAGS)
+
+test_daemon: tests/test_daemon.c src/protocol.c include/protocol.h include/crypto_mgr.h include/hal.h
+	$(CC) $(CFLAGS) tests/test_daemon.c src/protocol.c -o test_daemon
 
 run-crypto: test_crypto
 	./test_crypto
@@ -40,7 +46,13 @@ run-hal: test_hal
 valgrind-hal: test_hal
 	valgrind --leak-check=full --error-exitcode=1 ./test_hal
 
-clean:
-	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal
+run-daemon: vault_daemon test_daemon
+	./test_daemon
 
-.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal clean
+valgrind-daemon: vault_daemon test_daemon
+	OPENSSL_ia32cap=0 valgrind --leak-check=full --error-exitcode=1 --trace-children=yes ./test_daemon
+
+clean:
+	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon
+
+.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal run-daemon valgrind-daemon clean
