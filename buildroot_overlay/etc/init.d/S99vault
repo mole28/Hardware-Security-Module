@@ -1,0 +1,62 @@
+#!/bin/sh
+#
+# Start/stop the HSM Safe supervisor daemon on Buildroot (BusyBox SysVinit)
+#
+
+DAEMON="/usr/bin/supervisor"
+DAEMON_ARGS="/usr/bin/vault_daemon"
+PIDFILE="/var/run/vault_supervisor.pid"
+
+start() {
+    printf "Starting HSM vault supervisor: "
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo "ALREADY RUNNING"
+        return 0
+    fi
+    start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON" -- "$DAEMON_ARGS"
+    status=$?
+    if [ "$status" -eq 0 ]; then
+        echo "OK"
+    else
+        echo "FAIL"
+    fi
+    return "$status"
+}
+
+stop() {
+    printf "Stopping HSM vault supervisor: "
+    start-stop-daemon -K -p "$PIDFILE"
+    status=$?
+    rm -f "$PIDFILE"
+    if [ "$status" -eq 0 ]; then
+        echo "OK"
+    else
+        echo "FAIL"
+    fi
+    return "$status"
+}
+
+status() {
+    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+        echo "HSM vault supervisor is running (PID=$(cat "$PIDFILE"))"
+        return 0
+    fi
+    echo "HSM vault supervisor is stopped"
+    return 1
+}
+
+restart() {
+    stop
+    sleep 1
+    start
+}
+
+case "$1" in
+    start|stop|restart|status)
+        "$1"
+        ;;
+    *)
+        echo "Usage: $0 {start|stop|restart|status}"
+        exit 1
+        ;;
+esac

@@ -1,6 +1,7 @@
 CC      ?= gcc
 CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Iinclude -g
 LDFLAGS := -lcrypto
+HAL_SRC ?= src/hal_mock.c
 
 all: test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon vault_cli
 
@@ -61,7 +62,16 @@ run-cli: vault_daemon vault_cli
 valgrind-cli: vault_daemon vault_cli
 	CLI_RUNNER="valgrind --leak-check=full --error-exitcode=99" ./tests/test_cli.sh
 
+run-e2e: supervisor vault_daemon vault_cli
+	./tests/test_e2e.sh
+
+test-all: run-crypto run-supervisor run-protocol run-hal run-daemon run-cli run-e2e
+	@echo "=== ALL 7 TEST SUITES PASSED ==="
+
+valgrind-all: valgrind-crypto valgrind-protocol valgrind-hal valgrind-daemon valgrind-cli
+	@echo "=== ALL 5 VALGRIND SUITES PASSED ==="
+
 clean:
 	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon vault_cli
 
-.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal run-daemon valgrind-daemon run-cli valgrind-cli clean
+.PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal run-daemon valgrind-daemon run-cli valgrind-cli run-e2e test-all valgrind-all clean
