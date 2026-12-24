@@ -7,3 +7,4 @@ vault_daemon
 test_daemon
 vault_cli
 *.o
+buildroot_overlay/usr/
