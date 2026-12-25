@@ -123,6 +123,39 @@ int hal_read_pin(char *out_buf, size_t buf_size, int timeout_ms)
     }
 }
 
+int hal_poll_local_pin(char *out_buf, size_t buf_size)
+{
+    if (out_buf == NULL || buf_size < 2) {
+        return -1;
+    }
+
+    FILE *fp = fopen(HAL_MOCK_LOCAL_PIN_FILE, "r");
+    if (fp == NULL) {
+        return 0;
+    }
+
+    char line[64];
+    char *res = fgets(line, sizeof(line), fp);
+    fclose(fp);
+    unlink(HAL_MOCK_LOCAL_PIN_FILE);
+
+    if (res == NULL) {
+        return 0;
+    }
+
+    line[strcspn(line, "\r\n")] = '\0';
+    size_t len = strlen(line);
+    if (len == 0) {
+        return 0;
+    }
+    if (len >= buf_size) {
+        len = buf_size - 1;
+    }
+    memcpy(out_buf, line, len);
+    out_buf[len] = '\0';
+    return (int)len;
+}
+
 int hal_oled_display(const char *line1, const char *line2)
 {
     const char *l1 = (line1 != NULL) ? line1 : "";

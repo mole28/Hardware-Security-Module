@@ -11,6 +11,7 @@
 /* Mock control files (used by hal_mock.c on the VM) */
 #define HAL_MOCK_SENSORS_FILE    "/tmp/hsm_mock_sensors"
 #define HAL_MOCK_PIN_FILE        "/tmp/hsm_mock_pin"
+#define HAL_MOCK_LOCAL_PIN_FILE  "/tmp/hsm_mock_local_pin"
 
 typedef enum {
     LED_OFF             = 0,
@@ -61,6 +62,10 @@ int  hal_read_sensors(hal_sensors_t *out);
 /* Wait up to timeout_ms for a PIN entry from keypad.
  * Returns PIN length (>0) on input, 0 on timeout, -1 on error. */
 int  hal_read_pin(char *out_buf, size_t buf_size, int timeout_ms);
+
+/* Non-blocking poll for a completed local PIN entry (standalone keypad mode).
+ * Returns PIN length (>0) when submitted, 0 if no complete PIN yet, -1 on error. */
+int  hal_poll_local_pin(char *out_buf, size_t buf_size);
 
 /* Display up to two text lines on the OLED screen; returns 0 on success */
 int  hal_oled_display(const char *line1, const char *line2);

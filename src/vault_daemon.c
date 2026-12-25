@@ -256,6 +256,108 @@ static pin_auth_result_t authenticate_pin(daemon_ctx_t *ctx)
     return PIN_AUTH_ABORT;
 }
 
+static void sleep_ms_checked(daemon_ctx_t *ctx, int total_ms)
+{
+    int64_t end_ms = now_ms() + total_ms;
+    while (!g_stop_requested) {
+        if (check_tamper(ctx)) {
+            return;
+        }
+        int64_t rem = end_ms - now_ms();
+        if (rem <= 0) {
+            return;
+        }
+        long slice = (rem < VAULT_POLL_TICK_MS) ? (long)rem : (long)VAULT_POLL_TICK_MS;
+        struct timespec ts;
+        ts.tv_sec  = slice / 1000;
+        ts.tv_nsec = (slice % 1000) * 1000000L;
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void handle_local_pin(daemon_ctx_t *ctx, const char *pin, size_t pin_len)
+{
+    check_tamper(ctx);
+    check_lockout_expiry(ctx);
+
+    if (ctx->state == SAFE_STATE_TAMPER) {
+        hal_set_led(LED_RED_ALERT);
+        hal_oled_display("TAMPER LOCKED!", "KEY DESTROYED");
+        return;
+    }
+
+    if (ctx->state == SAFE_STATE_LOCKOUT) {
+        hal_set_led(LED_RED_ALERT);
+        hal_oled_display("LOCKED OUT", "PLEASE WAIT");
+        return;
+    }
+
+    int ok = verify_pin_const_time(pin, pin_len, ctx->expected_pin);
+    if (ok) {
+        ctx->failed_attempts = 0;
+
+        const uint8_t probe[] = "HSM-LIVE-CHECK";
+        size_t probe_len = sizeof(probe) - 1U;
+        uint8_t iv[CRYPTO_IV_LEN];
+        uint8_t tag[CRYPTO_TAG_LEN];
+        uint8_t ct[32];
+        uint8_t pt[32];
+
+        int ct_len = crypto_encrypt(&ctx->crypto, probe, probe_len, iv, ct, tag);
+        int pt_len = (ct_len > 0)
+                         ? crypto_decrypt(&ctx->crypto, iv, ct, (size_t)ct_len, tag, pt)
+                         : -1;
+        int crypto_ok = (pt_len == (int)probe_len && memcmp(pt, probe, probe_len) == 0);
+
+        explicit_bzero(iv, sizeof(iv));
+        explicit_bzero(tag, sizeof(tag));
+        explicit_bzero(ct, sizeof(ct));
+        explicit_bzero(pt, sizeof(pt));
+
+        if (crypto_ok) {
+            hal_set_led(LED_GREEN_ARMED);
+            hal_oled_display("ACCESS GRANTED", "AES-256-GCM OK");
+            printf("[vault_daemon] Local PIN OK -> AES-256-GCM self-test PASSED\n");
+        } else {
+            hal_set_led(LED_RED_ALERT);
+            hal_oled_display("CRYPTO ERROR", "KEY INVALID");
+            printf("[vault_daemon] Local PIN OK -> crypto check FAILED\n");
+        }
+        fflush(stdout);
+
+        sleep_ms_checked(ctx, 2500);
+        if (!g_stop_requested && ctx->state != SAFE_STATE_TAMPER) {
+            enter_armed_state(ctx);
+        }
+        return;
+    }
+
+    ctx->failed_attempts++;
+    if (ctx->failed_attempts >= VAULT_MAX_PIN_ATTEMPTS) {
+        ctx->state = SAFE_STATE_LOCKOUT;
+        ctx->lockout_until_ms = now_ms() + ctx->lockout_ms;
+        hal_set_led(LED_RED_ALERT);
+        hal_oled_display("LOCKED OUT", "TOO MANY TRIES");
+        printf("[vault_daemon] Local %d failed PINs -> LOCKOUT (%d ms)\n",
+               ctx->failed_attempts, ctx->lockout_ms);
+        fflush(stdout);
+        return;
+    }
+
+    char msg[32];
+    snprintf(msg, sizeof(msg), "TRY %d OF %d",
+             ctx->failed_attempts, VAULT_MAX_PIN_ATTEMPTS);
+    hal_set_led(LED_RED_ALERT);
+    hal_oled_display("WRONG PIN", msg);
+    printf("[vault_daemon] Local wrong PIN (%s)\n", msg);
+    fflush(stdout);
+
+    sleep_ms_checked(ctx, 1500);
+    if (!g_stop_requested && ctx->state != SAFE_STATE_TAMPER) {
+        enter_armed_state(ctx);
+    }
+}
+
 static int create_server_socket(uint16_t port)
 {
     int fd = socket(AF_INET, SOCK_STREAM, 0);
@@ -435,6 +537,14 @@ int main(void)
     while (!g_stop_requested) {
         check_tamper(&ctx);
         check_lockout_expiry(&ctx);
+
+	char local_pin[32];
+        memset(local_pin, 0, sizeof(local_pin));
+        int local_len = hal_poll_local_pin(local_pin, sizeof(local_pin));
+        if (local_len > 0) {
+            handle_local_pin(&ctx, local_pin, (size_t)local_len);
+            explicit_bzero(local_pin, sizeof(local_pin));
+        }
 
         struct pollfd pfd;
         pfd.fd      = server_fd;
