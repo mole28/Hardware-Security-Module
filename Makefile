@@ -1,6 +1,6 @@
 CC      ?= gcc
 CFLAGS  := -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -Werror -Iinclude -g
-LDFLAGS := -lcrypto
+LDFLAGS := -lcrypto -lm
 HAL_SRC ?= src/hal_mock.c
 BR_DIR      ?= $(HOME)/Downloads/rpi-buildroot-2026.08
 CROSS_CC    ?= $(BR_DIR)/output/host/bin/aarch64-linux-gcc
@@ -79,6 +79,9 @@ cross:
 	$(CROSS_CC) $(CFLAGS) src/supervisor.c -o $(OVERLAY_BIN)/supervisor
 	$(CROSS_CC) $(CFLAGS) src/vault_daemon.c src/crypto_mgr.c src/protocol.c $(HAL_SRC) -o $(OVERLAY_BIN)/vault_daemon $(LDFLAGS)
 	$(CROSS_CC) $(CFLAGS) src/vault_cli.c src/protocol.c -o $(OVERLAY_BIN)/vault_cli
+
+cross-rpi:
+	$(MAKE) cross HAL_SRC=src/hal_rpi.c
 
 clean:
 	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon vault_cli
