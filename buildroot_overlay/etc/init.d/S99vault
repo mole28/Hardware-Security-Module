@@ -13,6 +13,8 @@ start() {
         echo "ALREADY RUNNING"
         return 0
     fi
+    modprobe i2c-dev 2>/dev/null || true
+    modprobe spidev 2>/dev/null || true
     start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON" -- "$DAEMON_ARGS"
     status=$?
     if [ "$status" -eq 0 ]; then
