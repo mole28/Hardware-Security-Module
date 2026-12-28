@@ -18,6 +18,10 @@
 #include <unistd.h>
 
 #define VAULT_DEFAULT_PIN            "1234"
+#define VAULT_DEFAULT_REARM_PIN      "999999"
+#define VAULT_DEFAULT_POWEROFF_PIN   "000000"
+#define VAULT_EXIT_REARM             42
+#define VAULT_EXIT_POWEROFF          43
 #define VAULT_DEFAULT_PIN_TIMEOUT_MS 15000
 #define VAULT_DEFAULT_LOCKOUT_MS     30000
 #define VAULT_MAX_PIN_ATTEMPTS       3
@@ -41,6 +45,9 @@ typedef struct {
     int                pin_timeout_ms;
     int                lockout_ms;
     char               expected_pin[32];
+    char               rearm_pin[32];
+    char               poweroff_pin[32];
+    int                exit_code;
 } daemon_ctx_t;
 
 static volatile sig_atomic_t g_stop_requested = 0;
@@ -89,6 +96,8 @@ static void load_config(daemon_ctx_t *ctx)
     ctx->pin_timeout_ms = VAULT_DEFAULT_PIN_TIMEOUT_MS;
     ctx->lockout_ms     = VAULT_DEFAULT_LOCKOUT_MS;
     snprintf(ctx->expected_pin, sizeof(ctx->expected_pin), "%s", VAULT_DEFAULT_PIN);
+    snprintf(ctx->rearm_pin, sizeof(ctx->rearm_pin), "%s", VAULT_DEFAULT_REARM_PIN);
+    snprintf(ctx->poweroff_pin, sizeof(ctx->poweroff_pin), "%s", VAULT_DEFAULT_POWEROFF_PIN);
 
     const char *env_port = getenv("VAULT_PORT");
     if (env_port != NULL) {
@@ -117,6 +126,16 @@ static void load_config(daemon_ctx_t *ctx)
     const char *env_pin = getenv("VAULT_PIN");
     if (env_pin != NULL && env_pin[0] != '\0') {
         snprintf(ctx->expected_pin, sizeof(ctx->expected_pin), "%s", env_pin);
+    }
+
+    const char *env_rearm = getenv("VAULT_REARM_PIN");
+    if (env_rearm != NULL && env_rearm[0] != '\0') {
+        snprintf(ctx->rearm_pin, sizeof(ctx->rearm_pin), "%s", env_rearm);
+    }
+
+    const char *env_poweroff = getenv("VAULT_POWEROFF_PIN");
+    if (env_poweroff != NULL && env_poweroff[0] != '\0') {
+        snprintf(ctx->poweroff_pin, sizeof(ctx->poweroff_pin), "%s", env_poweroff);
     }
 }
 
@@ -280,15 +299,43 @@ static void handle_local_pin(daemon_ctx_t *ctx, const char *pin, size_t pin_len)
     check_tamper(ctx);
     check_lockout_expiry(ctx);
 
-    if (ctx->state == SAFE_STATE_TAMPER) {
-        hal_set_led(LED_RED_ALERT);
-        hal_oled_display("TAMPER LOCKED!", "KEY DESTROYED");
-        return;
-    }
-
     if (ctx->state == SAFE_STATE_LOCKOUT) {
         hal_set_led(LED_RED_ALERT);
         hal_oled_display("LOCKED OUT", "PLEASE WAIT");
+        return;
+    }
+
+    if (verify_pin_const_time(pin, pin_len, ctx->poweroff_pin)) {
+        printf("[vault_daemon] Poweroff code accepted -> shutting down\n");
+        fflush(stdout);
+        ctx->exit_code = VAULT_EXIT_POWEROFF;
+        g_stop_requested = 1;
+        return;
+    }
+
+    if (verify_pin_const_time(pin, pin_len, ctx->rearm_pin)) {
+        hal_sensors_t sensors;
+        if (hal_read_sensors(&sensors) == 0) {
+            hal_tamper_reason_t reason = hal_evaluate_tamper(&sensors);
+            if (reason == TAMPER_LID_OPEN || reason == TAMPER_LIGHT) {
+                hal_set_led(LED_RED_ALERT);
+                hal_oled_display("CANNOT RE-ARM", tamper_reason_name(reason));
+                printf("[vault_daemon] Re-arm blocked (%s still active)\n",
+                       tamper_reason_name(reason));
+                fflush(stdout);
+                return;
+            }
+        }
+        printf("[vault_daemon] Re-arm code accepted -> restarting daemon\n");
+        fflush(stdout);
+        ctx->exit_code = VAULT_EXIT_REARM;
+        g_stop_requested = 1;
+        return;
+    }
+
+    if (ctx->state == SAFE_STATE_TAMPER) {
+        hal_set_led(LED_RED_ALERT);
+        hal_oled_display("TAMPER LOCKED!", "KEY DESTROYED");
         return;
     }
 
@@ -434,7 +481,6 @@ static void handle_client(daemon_ctx_t *ctx, int client_fd)
         return;
     }
 
-    /* Validate payload bounds before prompting for PIN */
     if (req.hdr.type == MSG_CMD_ENCRYPT) {
         if (req.hdr.payload_len == 0 || req.hdr.payload_len > VAULT_MAX_DATA) {
             proto_send_packet(client_fd, MSG_STATUS_ERROR, NULL, 0);
@@ -538,7 +584,7 @@ int main(void)
         check_tamper(&ctx);
         check_lockout_expiry(&ctx);
 
-	char local_pin[32];
+        char local_pin[32];
         memset(local_pin, 0, sizeof(local_pin));
         int local_len = hal_poll_local_pin(local_pin, sizeof(local_pin));
         if (local_len > 0) {
@@ -575,9 +621,18 @@ int main(void)
     close(server_fd);
     crypto_wipe(&ctx.crypto);
     explicit_bzero(ctx.expected_pin, sizeof(ctx.expected_pin));
-    hal_oled_display("HSM SAFE", "SHUTDOWN");
+    explicit_bzero(ctx.rearm_pin, sizeof(ctx.rearm_pin));
+    explicit_bzero(ctx.poweroff_pin, sizeof(ctx.poweroff_pin));
+
+    if (ctx.exit_code == VAULT_EXIT_POWEROFF) {
+        hal_oled_display("HSM SAFE", "POWERING OFF");
+    } else if (ctx.exit_code == VAULT_EXIT_REARM) {
+        hal_oled_display("HSM SAFE", "RE-ARMING...");
+    } else {
+        hal_oled_display("HSM SAFE", "SHUTDOWN");
+    }
     hal_set_led(LED_OFF);
     hal_cleanup();
 
-    return 0;
+    return ctx.exit_code;
 }

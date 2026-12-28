@@ -8,6 +8,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#define SUPERVISOR_EXIT_REARM    42
+#define SUPERVISOR_EXIT_POWEROFF 43
+
 extern char **environ;
 
 static volatile sig_atomic_t g_stop_requested = 0;
@@ -24,7 +27,6 @@ static int install_signal_handlers(void)
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = handle_stop_signal;
     sigemptyset(&sa.sa_mask);
-    /* sa_flags = 0 so waitpid() wakes up immediately with EINTR on SIGTERM */
     sa.sa_flags = 0;
 
     if (sigaction(SIGTERM, &sa, NULL) != 0) {
@@ -67,7 +69,6 @@ int main(int argc, char *argv[])
         }
 
         if (child_pid == 0) {
-            /* Child process: replace image with the daemon binary */
             char *child_argv[2];
             child_argv[0] = (argc > 1) ? argv[1] : (char *)"/usr/bin/vault_daemon";
             child_argv[1] = NULL;
@@ -77,7 +78,6 @@ int main(int argc, char *argv[])
             _exit(127);
         }
 
-        /* Parent process: monitor child until it terminates */
         printf("[supervisor] Launched child PID=%d\n", (int)child_pid);
         fflush(stdout);
 
@@ -95,10 +95,10 @@ int main(int argc, char *argv[])
 
             pid_t w = waitpid(child_pid, &status, 0);
             if (w == child_pid) {
-                break; /* Child reaped cleanly -> 0 zombies */
+                break;
             }
             if (w < 0 && errno == EINTR) {
-                continue; /* Interrupted by SIGTERM/SIGINT -> loop & forward */
+                continue;
             }
 
             perror("[supervisor] waitpid failed");
@@ -106,19 +106,41 @@ int main(int argc, char *argv[])
         }
 
         if (WIFEXITED(status)) {
+            int code = WEXITSTATUS(status);
             printf("[supervisor] Child PID=%d exited with code %d\n",
-                   (int)child_pid, WEXITSTATUS(status));
+                   (int)child_pid, code);
+            fflush(stdout);
+
+            if (g_stop_requested) {
+                break;
+            }
+
+            if (code == SUPERVISOR_EXIT_POWEROFF) {
+                printf("[supervisor] Poweroff requested -> sync & poweroff\n");
+                fflush(stdout);
+                sync();
+                execl("/sbin/poweroff", "poweroff", (char *)NULL);
+                execlp("poweroff", "poweroff", (char *)NULL);
+                perror("[supervisor] poweroff exec failed");
+                break;
+            }
+
+            if (code == SUPERVISOR_EXIT_REARM) {
+                printf("[supervisor] Re-arm requested -> restarting child in 500ms...\n");
+                fflush(stdout);
+                sleep_ms(500);
+                continue;
+            }
         } else if (WIFSIGNALED(status)) {
             printf("[supervisor] Child PID=%d killed by signal %d\n",
                    (int)child_pid, WTERMSIG(status));
+            fflush(stdout);
         }
-        fflush(stdout);
 
         if (g_stop_requested) {
             break;
         }
 
-        /* Unexpected crash/exit -> wait 500ms (< 2s NFR-05) then restart */
         printf("[supervisor] Restarting child in 500ms...\n");
         fflush(stdout);
         sleep_ms(500);

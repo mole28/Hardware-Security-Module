@@ -1,0 +1,111 @@
+diff -ruN a/board/raspberrypi/config_5.txt b/board/raspberrypi/config_5.txt
+--- a/board/raspberrypi/config_5.txt	2026-12-28 13:28:53.043007347 +0200
++++ b/board/raspberrypi/config_5.txt	2026-12-28 13:28:59.480003597 +0200
+@@ -16,3 +16,13 @@
+ # Enable UART0 for serial console on ttyAMA0
+ dtparam=uart0=on
+ enable_rp1_uart=1
++
++# Enable I2C
++dtparam=i2c_arm=on
++dtoverlay=i2c1-pi5
++
++# Enable SPI0 for Waveshare SSD1306 OLED (/dev/spidev0.0)
++dtparam=spi=on
++
++# Enable UART2 for Grove ATtiny1616 keypad (/dev/ttyAMA2 on GPIO4/GPIO5)
++dtoverlay=uart2-pi5
+diff -ruN a/board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault b/board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault
+--- a/board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault	1970-01-01 02:00:00.000000000 +0200
++++ b/board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault	2026-12-28 13:28:59.485003594 +0200
+@@ -0,0 +1,64 @@
++#!/bin/sh
++#
++# Start/stop the HSM Safe supervisor daemon on Buildroot (BusyBox SysVinit)
++#
++
++DAEMON="/usr/bin/supervisor"
++DAEMON_ARGS="/usr/bin/vault_daemon"
++PIDFILE="/var/run/vault_supervisor.pid"
++
++start() {
++    printf "Starting HSM vault supervisor: "
++    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
++        echo "ALREADY RUNNING"
++        return 0
++    fi
++    modprobe i2c-dev 2>/dev/null || true
++    modprobe spidev 2>/dev/null || true
++    start-stop-daemon -S -b -m -p "$PIDFILE" -x "$DAEMON" -- "$DAEMON_ARGS"
++    status=$?
++    if [ "$status" -eq 0 ]; then
++        echo "OK"
++    else
++        echo "FAIL"
++    fi
++    return "$status"
++}
++
++stop() {
++    printf "Stopping HSM vault supervisor: "
++    start-stop-daemon -K -p "$PIDFILE"
++    status=$?
++    rm -f "$PIDFILE"
++    if [ "$status" -eq 0 ]; then
++        echo "OK"
++    else
++        echo "FAIL"
++    fi
++    return "$status"
++}
++
++status() {
++    if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
++        echo "HSM vault supervisor is running (PID=$(cat "$PIDFILE"))"
++        return 0
++    fi
++    echo "HSM vault supervisor is stopped"
++    return 1
++}
++
++restart() {
++    stop
++    sleep 1
++    start
++}
++
++case "$1" in
++    start|stop|restart|status)
++        "$1"
++        ;;
++    *)
++        echo "Usage: $0 {start|stop|restart|status}"
++        exit 1
++        ;;
++esac
+diff -ruN a/board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf b/board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf
+--- a/board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf	1970-01-01 02:00:00.000000000 +0200
++++ b/board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf	2026-12-28 13:28:59.490003591 +0200
+@@ -0,0 +1 @@
++spi-dw-mmio
+diff -ruN a/configs/trn_raspberrypi5_defconfig b/configs/trn_raspberrypi5_defconfig
+--- a/configs/trn_raspberrypi5_defconfig	2026-12-28 13:28:56.258005474 +0200
++++ b/configs/trn_raspberrypi5_defconfig	2026-12-28 13:28:59.485003594 +0200
+@@ -9,7 +9,7 @@
+ BR2_DOWNLOAD_FORCE_CHECK_HASHES=y
+ BR2_TARGET_GENERIC_ROOT_PASSWD="root"
+ BR2_SYSTEM_DHCP="eth0"
+-BR2_ROOTFS_OVERLAY="board/raspberrypi5/logtel-overlay"
++BR2_ROOTFS_OVERLAY="board/raspberrypi5/logtel-overlay board/raspberrypi/hsm-safe-overlay"
+ BR2_ROOTFS_POST_BUILD_SCRIPT="board/raspberrypi5/post-build.sh"
+ BR2_ROOTFS_POST_IMAGE_SCRIPT="board/raspberrypi5/post-image.sh"
+ BR2_LINUX_KERNEL=y
+@@ -33,6 +33,8 @@
+ BR2_PACKAGE_I2C_TOOLS=y
+ BR2_PACKAGE_LIBGPIOD=y
+ BR2_PACKAGE_LIBGPIOD_TOOLS=y
++BR2_PACKAGE_DROPBEAR=y
++BR2_PACKAGE_GESFTPSERVER=y
+ BR2_PACKAGE_IW=y
+ BR2_PACKAGE_WIRELESS_REGDB=y
+ BR2_PACKAGE_WPA_SUPPLICANT=y
