@@ -21,7 +21,6 @@
 #define GPIOHANDLE_REQUEST_BIAS_PULL_UP (1U << 5)
 #endif
 
-/* Raspberry Pi 5 BCM GPIO assignments */
 #define RPI_GPIO_LID_REED   17U
 #define RPI_GPIO_LED_ARMED  22U
 #define RPI_GPIO_LED_WAIT   23U
@@ -29,12 +28,10 @@
 #define RPI_GPIO_OLED_DC    25U
 #define RPI_GPIO_OLED_RES   27U
 
-/* Bus device paths (overridable via environment variables if needed) */
 #define RPI_I2C_DEV_DEFAULT  "/dev/i2c-1"
 #define RPI_SPI_DEV_DEFAULT  "/dev/spidev0.0"
 #define RPI_UART_DEV_DEFAULT "/dev/ttyAMA2"
 
-/* I2C sensor addresses and registers */
 #define LIS3DH_ADDR_PRIMARY    0x19U
 #define LIS3DH_ADDR_ALT        0x18U
 #define LIS3DH_REG_WHOAMI      0x0FU
@@ -52,13 +49,11 @@
 #define TSL2561_REG_DATA0LOW   0x0CU
 #define TSL2561_REG_DATA1LOW   0x0EU
 
-/* OLED SSD1306 parameters */
 #define OLED_WIDTH        128U
 #define OLED_PAGES        8U
 #define OLED_FB_SIZE      (OLED_WIDTH * OLED_PAGES)
 #define OLED_SPI_SPEED_HZ 4000000U
 
-/* Local PIN entry buffer limits */
 #define PIN_ACC_MAX_LEN     12U
 #define PIN_IDLE_TIMEOUT_MS 15000LL
 
@@ -117,8 +112,6 @@ static void close_fd(int *fd)
         *fd = -1;
     }
 }
-
-/* ==================== GPIO (Linux Character Device v1) ==================== */
 
 static int gpio_open_rp1_chip(void)
 {
@@ -189,8 +182,6 @@ static int gpio_read_line(int line_fd)
     }
     return data.values[0] ? 1 : 0;
 }
-
-/* ==================== I2C (LIS3DHTR + TSL2561) ==================== */
 
 static int i2c_select_addr(uint8_t addr)
 {
@@ -331,8 +322,6 @@ static int tsl2561_read_lux(uint32_t *out_lux)
     return 0;
 }
 
-/* ==================== OLED SPI (Waveshare 0.96" SSD1306) ==================== */
-
 static int oled_spi_tx(const uint8_t *data, size_t len, int is_data)
 {
     if (g_hal.spi_fd < 0 || g_hal.fd_oled_dc < 0) {
@@ -457,8 +446,6 @@ static void oled_init(const char *spi_dev)
     }
 }
 
-/* ==================== UART Keypad (Grove ATtiny1616) ==================== */
-
 static void uart_init(const char *uart_dev)
 {
     g_hal.uart_fd = open(uart_dev, O_RDWR | O_NOCTTY | O_NONBLOCK);
@@ -570,8 +557,6 @@ static int uart_poll_keypad(char *out_buf, size_t buf_size, int show_feedback)
     return 0;
 }
 
-/* ==================== Public HAL API ==================== */
-
 int hal_init(void)
 {
     memset(&g_hal, 0, sizeof(g_hal));
@@ -656,7 +641,6 @@ int hal_read_sensors(hal_sensors_t *out)
     out->light_lux     = 0;
     out->accel_delta_g = 0.0;
 
-    /* Reed switch wired to GND with internal Pull-Up: closed=0, open=1 */
     int lid_val = gpio_read_line(g_hal.fd_lid);
     if (lid_val >= 0) {
         out->lid_open = lid_val;

@@ -16,14 +16,12 @@ int crypto_init(crypto_ctx_t *ctx)
 
     memset(ctx, 0, sizeof(*ctx));
 
-    /* Lock the key memory in RAM so the OS won't swap it to disk */
     if (mlock(ctx->key, CRYPTO_KEY_LEN) == 0) {
         ctx->is_mlocked = 1;
     } else {
         perror("[crypto] warning: mlock failed");
     }
 
-    /* Generate 32 cryptographically strong random bytes for AES-256 */
     if (RAND_bytes(ctx->key, CRYPTO_KEY_LEN) != 1) {
         crypto_wipe(ctx);
         return -1;
@@ -39,7 +37,6 @@ void crypto_wipe(crypto_ctx_t *ctx)
         return;
     }
 
-    /* explicit_bzero cannot be removed by compiler optimization (-O2) */
     explicit_bzero(ctx->key, CRYPTO_KEY_LEN);
     ctx->key_loaded = 0;
 
@@ -67,7 +64,6 @@ int crypto_encrypt(const crypto_ctx_t *ctx,
         return -1;
     }
 
-    /* Fresh random IV for every encryption */
     if (RAND_bytes(iv_out, CRYPTO_IV_LEN) != 1) {
         return -1;
     }
@@ -99,7 +95,6 @@ int crypto_encrypt(const crypto_ctx_t *ctx,
     }
     total_len += len;
 
-    /* Extract 16-byte authentication tag */
     if (EVP_CIPHER_CTX_ctrl(evp, EVP_CTRL_GCM_GET_TAG, CRYPTO_TAG_LEN, tag_out) != 1) {
         goto cleanup;
     }
@@ -154,12 +149,10 @@ int crypto_decrypt(const crypto_ctx_t *ctx,
         total_len = len;
     }
 
-    /* Provide expected auth tag before finalizing */
     if (EVP_CIPHER_CTX_ctrl(evp, EVP_CTRL_GCM_SET_TAG, CRYPTO_TAG_LEN, tag_copy) != 1) {
         goto cleanup;
     }
 
-    /* Returns <= 0 if ciphertext or tag was tampered with! */
     if (EVP_DecryptFinal_ex(evp, plaintext_out + total_len, &len) <= 0) {
         if (ct_len > 0) {
             explicit_bzero(plaintext_out, ct_len);

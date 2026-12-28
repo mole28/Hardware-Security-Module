@@ -36,7 +36,7 @@ static int recv_all(int fd, uint8_t *buf, size_t len)
             return -1;
         }
         if (n == 0) {
-            return -1; /* Connection closed prematurely */
+            return -1;
         }
         total += (size_t)n;
     }

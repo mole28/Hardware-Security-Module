@@ -1,10 +1,13 @@
-# `buildroot/` — Buildroot Integration Patch
+# buildroot
 
-* `hsm-safe-buildroot.patch` — Unified diff (`-p1`) against the bootcamp base archive **`rpi-buildroot-2026.08.tar.gz`**.
+- `hsm-safe-buildroot.patch` - patch against `rpi-buildroot-2026.08.tar.gz`
+- `overlay/etc/init.d/S99vault` - SysVinit start/stop script for `supervisor` and `vault_daemon`
+- `overlay/etc/modules-load.d/spi.conf` - loads `spi-dw-mmio` at boot
 
-## Included Changes (No `output/` or `dl/`)
+Running `make cross-rpi` builds the `aarch64` binaries into `overlay/usr/bin/` (ignored by git).
 
-1. `board/raspberrypi/config_5.txt` — Enables `I2C1` (`i2c1-pi5`), `SPI0` (`dtparam=spi=on`), and `UART2` (`uart2-pi5`) on Raspberry Pi 5.
-2. `configs/trn_raspberrypi5_defconfig` — Adds `board/raspberrypi/hsm-safe-overlay` to `BR2_ROOTFS_OVERLAY` and enables `BR2_PACKAGE_DROPBEAR` and `BR2_PACKAGE_GESFTPSERVER`.
-3. `board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault` — SysVinit auto-start script for the HSM vault supervisor.
-4. `board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf` — Autoloads `spi-dw-mmio` for `/dev/spidev0.0`.
+Included changes in the patch:
+- `board/raspberrypi/config_5.txt` - enables I2C1, SPI0, UART2
+- `configs/trn_raspberrypi5_defconfig` - adds overlay path, Dropbear, sftp-server
+- `board/raspberrypi/hsm-safe-overlay/etc/init.d/S99vault` - init script
+- `board/raspberrypi/hsm-safe-overlay/etc/modules-load.d/spi.conf` - SPI module config

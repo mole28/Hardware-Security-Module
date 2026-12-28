@@ -4,7 +4,7 @@ LDFLAGS := -lcrypto -lm
 HAL_SRC ?= src/hal_mock.c
 BR_DIR      ?= $(HOME)/Downloads/rpi-buildroot-2026.08
 CROSS_CC    ?= $(BR_DIR)/output/host/bin/aarch64-linux-gcc
-OVERLAY_BIN := buildroot_overlay/usr/bin
+OVERLAY_BIN := buildroot/overlay/usr/bin
 
 all: test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon vault_cli
 
@@ -85,6 +85,6 @@ cross-rpi:
 
 clean:
 	rm -f test_crypto supervisor dummy_daemon test_protocol test_hal vault_daemon test_daemon vault_cli
-	rm -rf buildroot_overlay/usr
+	rm -rf buildroot/overlay/usr
 
 .PHONY: all run-crypto valgrind-crypto run-supervisor run-protocol valgrind-protocol run-hal valgrind-hal run-daemon valgrind-daemon run-cli valgrind-cli run-e2e test-all valgrind-all clean
